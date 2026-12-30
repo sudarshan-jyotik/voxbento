@@ -2,6 +2,7 @@
 // submitted as repeated hidden inputs, so the surrounding form needs no extra glue.
 
 const MAX_SUGGESTIONS = 60;
+let pickerCount = 0;
 
 export function matchLanguages(languages, selected, query, limit = MAX_SUGGESTIONS) {
   const needle = query.toLowerCase();
@@ -19,6 +20,20 @@ export function initLangPicker({ tagsEl, searchEl, dropdownEl, hiddenEl, languag
   let matches = [];
   let focusedIndex = -1;
   let hideTimer;
+
+  if (!dropdownEl.id) dropdownEl.id = `lang-picker-listbox-${++pickerCount}`;
+  dropdownEl.setAttribute('role', 'listbox');
+  searchEl.setAttribute('role', 'combobox');
+  searchEl.setAttribute('aria-autocomplete', 'list');
+  searchEl.setAttribute('aria-expanded', 'false');
+  searchEl.setAttribute('aria-controls', dropdownEl.id);
+
+  function hideDropdown() {
+    dropdownEl.hidden = true;
+    focusedIndex = -1;
+    searchEl.setAttribute('aria-expanded', 'false');
+    searchEl.removeAttribute('aria-activedescendant');
+  }
 
   function renderTags() {
     // A saved code the language list does not know (such as an older "pt-BR") gets a tag with
@@ -61,8 +76,12 @@ export function initLangPicker({ tagsEl, searchEl, dropdownEl, hiddenEl, languag
   function renderDropdown(query) {
     matches = matchLanguages(languages, selected, query);
     focusedIndex = -1;
-    dropdownEl.replaceChildren(...matches.map((lang) => {
+    searchEl.removeAttribute('aria-activedescendant');
+    dropdownEl.replaceChildren(...matches.map((lang, index) => {
       const item = document.createElement('li');
+      item.id = `${dropdownEl.id}-option-${index}`;
+      item.setAttribute('role', 'option');
+      item.setAttribute('aria-selected', 'false');
       item.textContent = label(lang);
       // mousedown, not click: the search box would blur and hide the list first.
       item.addEventListener('mousedown', (e) => {
@@ -72,6 +91,7 @@ export function initLangPicker({ tagsEl, searchEl, dropdownEl, hiddenEl, languag
       return item;
     }));
     dropdownEl.hidden = matches.length === 0;
+    searchEl.setAttribute('aria-expanded', String(!dropdownEl.hidden));
   }
 
   function addLanguage(code) {
@@ -80,14 +100,24 @@ export function initLangPicker({ tagsEl, searchEl, dropdownEl, hiddenEl, languag
     renderSelection();
     // Restoring focus after a click during the blur delay can reopen the list.
     searchEl.focus();
-    dropdownEl.hidden = true;
+    hideDropdown();
   }
 
   function moveFocus(next) {
     focusedIndex = next;
     const items = [...dropdownEl.children];
-    items.forEach((item, i) => item.classList.toggle('lp-focused', i === focusedIndex));
-    items[focusedIndex]?.scrollIntoView({ block: 'nearest' });
+    items.forEach((item, i) => {
+      const active = i === focusedIndex;
+      item.classList.toggle('lp-focused', active);
+      item.setAttribute('aria-selected', String(active));
+    });
+    const activeItem = items[focusedIndex];
+    if (activeItem) {
+      searchEl.setAttribute('aria-activedescendant', activeItem.id);
+      activeItem.scrollIntoView({ block: 'nearest' });
+    } else {
+      searchEl.removeAttribute('aria-activedescendant');
+    }
   }
 
   searchEl.addEventListener('input', () => renderDropdown(searchEl.value));
@@ -97,7 +127,7 @@ export function initLangPicker({ tagsEl, searchEl, dropdownEl, hiddenEl, languag
   });
   // Wait a moment so a click on a suggestion still lands before the list hides.
   searchEl.addEventListener('blur', () => {
-    hideTimer = setTimeout(() => { dropdownEl.hidden = true; }, 150);
+    hideTimer = setTimeout(hideDropdown, 150);
   });
   searchEl.addEventListener('keydown', (e) => {
     // The Enter that confirms an IME composition must not pick a suggestion.
@@ -113,8 +143,8 @@ export function initLangPicker({ tagsEl, searchEl, dropdownEl, hiddenEl, languag
       e.preventDefault();
       if (matches[focusedIndex]) addLanguage(matches[focusedIndex].code);
     } else if (e.key === 'Escape') {
-      dropdownEl.hidden = true;
-      focusedIndex = -1;
+      e.preventDefault();
+      hideDropdown();
     }
   });
 

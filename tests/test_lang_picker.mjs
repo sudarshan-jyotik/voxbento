@@ -27,6 +27,7 @@ class FakeElement {
   replaceChildren(...children) { this.children = children; }
   append(...children) { this.children.push(...children); }
   setAttribute(name, value) { this.attributes[name] = value; }
+  removeAttribute(name) { delete this.attributes[name]; }
   scrollIntoView() {}
   focus() { this.focused = true; }
 }
@@ -198,15 +199,41 @@ assert.deepEqual(matchLanguages(LANGUAGES, new Set(), 'zzz'), [], 'no match');
   assert.deepEqual(hiddenCodes(els), [], 'a composing Enter picks nothing');
 }
 
-// Enter with nothing highlighted adds nothing; Escape closes; a closed list leaves Enter alone.
+// Enter with nothing highlighted adds nothing; Escape closes and prevents default; a closed list leaves Enter alone.
 {
   const els = createPicker();
+  assert.equal(els.searchEl.attributes.role, 'combobox');
+  assert.equal(els.searchEl.attributes['aria-autocomplete'], 'list');
+  assert.equal(els.searchEl.attributes['aria-expanded'], 'false');
+  assert.equal(els.searchEl.attributes['aria-controls'], els.dropdownEl.id);
+  assert.equal(els.dropdownEl.attributes.role, 'listbox');
+
   els.searchEl.handlers.focus();
-  els.searchEl.handlers.keydown(key('Enter'));
-  assert.deepEqual(hiddenCodes(els), []);
+  assert.equal(els.searchEl.attributes['aria-expanded'], 'true');
+  assert.equal(els.dropdownEl.children[0].attributes.role, 'option');
+  assert.equal(els.dropdownEl.children[0].attributes['aria-selected'], 'false');
+  assert.ok(els.dropdownEl.children[0].id);
+
+  els.searchEl.handlers.keydown(key('ArrowDown'));
+  assert.equal(els.dropdownEl.children[0].attributes['aria-selected'], 'true');
+  assert.equal(els.searchEl.attributes['aria-activedescendant'], els.dropdownEl.children[0].id);
 
   els.searchEl.handlers.keydown(key('Escape'));
   assert.equal(els.dropdownEl.hidden, true);
+  assert.equal(els.searchEl.attributes['aria-expanded'], 'false');
+  assert.equal(els.searchEl.attributes['aria-activedescendant'], undefined);
+
+  els.searchEl.handlers.focus();
+  const esc = key('Escape');
+  els.searchEl.handlers.keydown(esc);
+  assert.equal(esc.prevented, true, 'Escape prevents closing a surrounding dialog while the list is open');
+  assert.equal(els.dropdownEl.hidden, true);
+
+  // Enter with nothing highlighted adds nothing, and a closed list leaves Enter alone.
+  els.searchEl.handlers.focus();
+  els.searchEl.handlers.keydown(key('Enter'));
+  assert.deepEqual(hiddenCodes(els), []);
+  els.searchEl.handlers.keydown(key('Escape'));
 
   const enter = key('Enter');
   els.searchEl.handlers.keydown(enter);
